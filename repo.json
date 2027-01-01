@@ -1,0 +1,8 @@
+{
+  "name": "QzaRepo",
+  "description": "QzaRepo CloudStream extensions",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/chenqieza/QzaRepo/builds/plugins.json"
+  ]
+}
