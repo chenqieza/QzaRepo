@@ -1,16 +1,30 @@
-name: Build QzaRepo from source archive
+
+name: Build QzaRepo NetNaija
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'QzaRepo_Source_chenqieza.zip'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: write
 
+concurrency:
+  group: qzarepo-netnaija-build
+  cancel-in-progress: true
+
 jobs:
   build:
+    name: Build NetNaija extension
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     steps:
-      - name: Checkout repository
+      - name: Checkout QzaRepo
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -20,41 +34,87 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Install Android platform
+      - name: Install Android SDK platform and build tools
+        shell: bash
         run: |
+          set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
 
-      - name: Extract QzaRepo source archive
+      - name: Verify and extract source archive
+        shell: bash
         run: |
-          test -s QzaRepo_Source_chenqieza.zip
+          set -euo pipefail
+
+          ARCHIVE='QzaRepo_Source_chenqieza.zip'
+
+          test -s "$ARCHIVE" || {
+            echo "ERROR: Source ZIP tidak ditemukan."
+            exit 1
+          }
+
+          unzip -t "$ARCHIVE"
+          rm -rf unpacked
           mkdir -p unpacked
-          unzip -q QzaRepo_Source_chenqieza.zip -d unpacked
-          test -d unpacked/QzaRepo
+          unzip -q "$ARCHIVE" -d unpacked
+
           test -f unpacked/QzaRepo/settings.gradle.kts
+          test -f unpacked/QzaRepo/build.gradle.kts
+          test -f unpacked/QzaRepo/NetNaija/build.gradle.kts
+          test -f unpacked/QzaRepo/NetNaija/src/main/kotlin/com/qzarepo/netnaija/NetNaija.kt
+
+          echo "Source archive verified."
 
       - name: Build CloudStream extension
+        shell: bash
         working-directory: unpacked/QzaRepo
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: gradle --no-daemon make makePluginsJson
-
-      - name: Collect repository files
         run: |
-          mkdir -p dist
-          cp unpacked/QzaRepo/build/plugins.json dist/plugins.json
-          find unpacked/QzaRepo -type f -name '*.cs3' -exec cp {} dist/ \;
-          test -s dist/plugins.json
-          test -n "$(find dist -maxdepth 1 -type f -name '*.cs3' -print -quit)"
+          set -euo pipefail
+          gradle --no-daemon --stacktrace make makePluginsJson
 
-      - name: Publish builds branch
+      - name: Collect and verify build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PROJECT_DIR='unpacked/QzaRepo'
+          mkdir -p dist
+
+          test -s "$PROJECT_DIR/build/plugins.json"
+          cp "$PROJECT_DIR/build/plugins.json" dist/plugins.json
+
+          find "$PROJECT_DIR" -type f -name '*.cs3' -exec cp {} dist/ \;
+
+          test -s dist/plugins.json
+
+          if ! find dist -maxdepth 1 -type f -name '*.cs3' | grep -q .; then
+            echo "ERROR: File CS3 tidak berhasil dibuat."
+            exit 1
+          fi
+
+          echo "Build files ready:"
+          ls -lah dist
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QzaRepo-NetNaija-build
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish to builds branch
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
