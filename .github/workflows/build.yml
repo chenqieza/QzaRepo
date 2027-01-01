@@ -1,4 +1,3 @@
-
 name: Build QzaRepo NetNaija
 
 on:
@@ -21,7 +20,7 @@ jobs:
   build:
     name: Build NetNaija extension
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout QzaRepo
@@ -54,11 +53,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           ARCHIVE='QzaRepo_Source_chenqieza.zip'
 
           test -s "$ARCHIVE" || {
-            echo "ERROR: Source ZIP tidak ditemukan."
+            echo "ERROR: $ARCHIVE is missing from repository root."
             exit 1
           }
 
@@ -71,42 +69,76 @@ jobs:
           test -f unpacked/QzaRepo/build.gradle.kts
           test -f unpacked/QzaRepo/NetNaija/build.gradle.kts
           test -f unpacked/QzaRepo/NetNaija/src/main/kotlin/com/qzarepo/netnaija/NetNaija.kt
-
           echo "Source archive verified."
 
-      - name: Build CloudStream extension
+      - name: Build CloudStream extension (retry temporary JitPack failures)
         shell: bash
         working-directory: unpacked/QzaRepo
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          gradle --no-daemon --stacktrace make makePluginsJson
+          set -uo pipefail
+          MAX_ATTEMPTS=3
+          LOG_FILE="$RUNNER_TEMP/qzarepo-gradle-build.log"
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "============================================================"
+            echo "Gradle build attempt $attempt of $MAX_ATTEMPTS"
+            echo "============================================================"
+
+            set +e
+            gradle --no-daemon --refresh-dependencies --stacktrace --console=plain --max-workers=2 make makePluginsJson 2>&1 | tee "$LOG_FILE"
+            BUILD_STATUS=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$BUILD_STATUS" -eq 0 ]; then
+              echo "Gradle build succeeded."
+              exit 0
+            fi
+
+            if grep -Eiq 'Read timed out|Connect timed out|Connection reset|Could not GET.*jitpack\.io|Could not HEAD.*jitpack\.io|HTTP.*(429|502|503|504)|status code.*(429|502|503|504)' "$LOG_FILE"; then
+              if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+                WAIT_SECONDS=$((attempt * 30))
+                echo "Temporary JitPack/network failure detected. Retrying in ${WAIT_SECONDS}s..."
+                sleep "$WAIT_SECONDS"
+                continue
+              fi
+
+              echo "ERROR: JitPack/network dependency resolution failed after $MAX_ATTEMPTS attempts."
+              exit "$BUILD_STATUS"
+            fi
+
+            echo "ERROR: Build failed for a reason other than a recognized temporary JitPack/network error."
+            exit "$BUILD_STATUS"
+          done
+
+          exit 1
 
       - name: Collect and verify build outputs
         shell: bash
         run: |
           set -euo pipefail
-
           PROJECT_DIR='unpacked/QzaRepo'
           mkdir -p dist
 
-          test -s "$PROJECT_DIR/build/plugins.json"
+          test -s "$PROJECT_DIR/build/plugins.json" || {
+            echo "ERROR: build/plugins.json was not generated."
+            exit 1
+          }
           cp "$PROJECT_DIR/build/plugins.json" dist/plugins.json
 
           find "$PROJECT_DIR" -type f -name '*.cs3' -exec cp {} dist/ \;
 
           test -s dist/plugins.json
-
           if ! find dist -maxdepth 1 -type f -name '*.cs3' | grep -q .; then
-            echo "ERROR: File CS3 tidak berhasil dibuat."
+            echo "ERROR: No .cs3 extension file was generated."
             exit 1
           fi
 
-          echo "Build files ready:"
+          echo 'Build files ready for publication:'
           ls -lah dist
 
-      - name: Upload build artifact
+      - name: Upload build files as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: QzaRepo-NetNaija-build
@@ -114,7 +146,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish to builds branch
+      - name: Publish repository files to builds branch
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
