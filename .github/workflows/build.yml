@@ -1,0 +1,64 @@
+name: Build QzaRepo from source archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Install Android platform
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Extract QzaRepo source archive
+        run: |
+          test -s QzaRepo_Source_chenqieza.zip
+          mkdir -p unpacked
+          unzip -q QzaRepo_Source_chenqieza.zip -d unpacked
+          test -d unpacked/QzaRepo
+          test -f unpacked/QzaRepo/settings.gradle.kts
+
+      - name: Build CloudStream extension
+        working-directory: unpacked/QzaRepo
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: gradle --no-daemon make makePluginsJson
+
+      - name: Collect repository files
+        run: |
+          mkdir -p dist
+          cp unpacked/QzaRepo/build/plugins.json dist/plugins.json
+          find unpacked/QzaRepo -type f -name '*.cs3' -exec cp {} dist/ \;
+          test -s dist/plugins.json
+          test -n "$(find dist -maxdepth 1 -type f -name '*.cs3' -print -quit)"
+
+      - name: Publish builds branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: builds
+          force_orphan: true
+          commit_message: 'Build QzaRepo NetNaija extension'
