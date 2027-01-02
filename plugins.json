@@ -1,0 +1,26 @@
+[
+    {
+        "iconUrl": "https://netnaija.film/favicon.ico",
+        "fileHash": "sha256-606f87510d078aa920ea9b5213698ab141357f9b5f074d8dfbc5e49ad9dd1417",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/chenqieza/QzaRepo",
+        "fileSize": 93943,
+        "status": 3,
+        "language": "en",
+        "authors": [
+            "QzaRepo"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime",
+            "AnimeMovie",
+            "OVA"
+        ],
+        "version": 17,
+        "internalName": "NetNaija",
+        "description": "NetNaija catalogue recovery based on the previously working category loader, with Indonesian curated category labels and preserved playback flow.",
+        "url": "https://raw.githubusercontent.com/chenqieza/QzaRepo/builds/NetNaija.cs3",
+        "name": "NetNaija"
+    }
+]
